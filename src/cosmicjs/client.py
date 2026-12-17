@@ -7,10 +7,13 @@ different host and is not wrapped here.
 from __future__ import annotations
 
 import json
-from typing import Any, Mapping, Optional, Sequence, Union
+import os
+import warnings
+from typing import Any, Callable, Mapping, Optional, Sequence, Union
 from urllib import error, parse, request
 
 Props = Union[str, Sequence[str]]
+TokenSource = Union[str, Callable[[], str]]
 
 
 class CosmicError(Exception):
@@ -28,14 +31,44 @@ class Bucket:
         write_key: Optional[str] = None,
         api_url: str = "https://api.cosmicjs.com/v3",
         opener=None,
+        token: Optional[TokenSource] = None,
     ):
+        """Create a Bucket client.
+
+        ``token`` is a scoped API token (``cos_...``), or a function that
+        returns one, called before every request. When set, it authenticates
+        every call and the Bucket keys are not used.
+        """
         if not bucket_slug:
             raise ValueError("bucket_slug is required")
         self.bucket_slug = bucket_slug
         self.read_key = read_key
         self.write_key = write_key
+        self.token = token
         self.api_url = api_url.rstrip("/")
         self._opener = opener or request.urlopen
+        if token is not None and (read_key or write_key):
+            warnings.warn(
+                "Both token and Bucket keys are set; the token is used and the keys are ignored.",
+                stacklevel=2,
+            )
+
+    @classmethod
+    def from_env(cls, **kwargs) -> "Bucket":
+        """Create a client from COSMIC_BUCKET_SLUG and COSMIC_TOKEN.
+
+        Falls back to COSMIC_READ_KEY and COSMIC_WRITE_KEY when COSMIC_TOKEN is
+        not set. Keyword arguments override the environment.
+        """
+        token = os.environ.get("COSMIC_TOKEN") or None
+        config = {"bucket_slug": os.environ.get("COSMIC_BUCKET_SLUG", "")}
+        if token:
+            config["token"] = token
+        else:
+            config["read_key"] = os.environ.get("COSMIC_READ_KEY") or None
+            config["write_key"] = os.environ.get("COSMIC_WRITE_KEY") or None
+        config.update(kwargs)
+        return cls(**config)
 
     def find(
         self,
@@ -49,7 +82,7 @@ class Bucket:
         status: Optional[str] = None,
     ) -> dict:
         params: dict[str, str] = {}
-        if self.read_key:
+        if self.token is None and self.read_key:
             params["read_key"] = self.read_key
         body = dict(query or {})
         if locale:
@@ -110,7 +143,9 @@ class Bucket:
         if body is not None:
             data = json.dumps(body).encode()
             headers["Content-Type"] = "application/json"
-        if write:
+        if self.token is not None:
+            headers["Authorization"] = f"Bearer {self._resolve_token()}"
+        elif write:
             if not self.write_key:
                 raise ValueError("write_key is required for this call")
             headers["Authorization"] = f"Bearer {self.write_key}"
@@ -128,3 +163,9 @@ class Bucket:
         if not raw:
             return {}
         return json.loads(raw)
+
+    def _resolve_token(self) -> str:
+        token = self.token() if callable(self.token) else self.token
+        if not isinstance(token, str) or not token.strip():
+            raise ValueError("token should be a non-empty string")
+        return token.strip()
