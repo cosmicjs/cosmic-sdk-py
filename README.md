@@ -32,7 +32,7 @@ cosmic.delete_one(created["object"]["id"])
 
 ## Authentication
 
-Use a scoped API token (`cos_...`). Create it in the Cosmic dashboard under **Account Settings** → **API Tokens**, limited to the Bucket, the actions you need (for example `objects:read` and `objects:write`), and optionally specific Object Types. Scoped tokens always expire. A call outside the token's scopes raises `CosmicError` with status 403 naming the missing action. See https://www.cosmicjs.com/docs/api/authentication.
+Use a project API token (`cos_...`). Create it in the Cosmic dashboard under **Project settings** → **API tokens** (project admins and managers), limited to the Bucket, the actions you need (for example `objects:read` and `objects:write`), and optionally specific Object Types. A call outside the token's scopes raises `CosmicError` with status 403 naming the missing action. See https://www.cosmicjs.com/docs/api/authentication.
 
 `Bucket.from_env()` reads `COSMIC_BUCKET_SLUG` and `COSMIC_TOKEN`. To refresh short-lived tokens, pass a function as `token`; it is called before every request:
 
